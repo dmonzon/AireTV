@@ -1,0 +1,6 @@
+{
+  "name": "AireTV",
+  "description": "Aplicación Smart TV Free-to-Air para Android TV y Tizen con canales regionales de noticias y deportes de Latinoamérica, streaming adaptativo HLS, guía EPG integrada y favoritos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

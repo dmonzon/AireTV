@@ -1,0 +1,18 @@
+{
+  "id": "app.airetv.smarttv",
+  "version": "1.0.0",
+  "vendor": "AireTV",
+  "type": "web",
+  "main": "index.html",
+  "title": "AireTV",
+  "icon": "pwa-192x192.png",
+  "largeIcon": "pwa-512x512.png",
+  "bgColor": "#0A0E14",
+  "iconColor": "#0A0E14",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true,
+  "requiredPermissions": [
+    "time.query"
+  ]
+}
