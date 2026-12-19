@@ -21,7 +21,9 @@ import { BUILTIN_LATAM_CHANNELS, generateBuiltinEpg } from '../data/latamChannel
 import {
   classifyHlsFailure,
   computeNextTransportAttempt,
+  shouldTryAlternateStream,
 } from './hlsDiagnostics';
+import { selectSpatialTarget } from './spatialNav';
 import { parseLocalBackup } from './storage';
 import {
   createNativeTvController,
@@ -485,4 +487,62 @@ test('build-smarttv lowers Tailwind v4 CSS and module HTML for Tizen 5.5 Chromiu
   assert.equal(mapKeyEventToRemoteAction({ key: 'Unidentified', keyCode: 13 }), 'SELECT');
   assert.equal(mapKeyEventToRemoteAction({ key: 'Unidentified', keyCode: 10073 }), 'YELLOW');
 });
+
+test('hlsDiagnostics classifies HTTP 503 off-air signals clearly and triggers 1-hop alternate mirror failover', () => {
+  const diag503 = classifyHlsFailure({
+    errorType: 'network',
+    httpStatus: 503,
+    usingProxy: false,
+  });
+  assert.equal(diag503.code, 'OFFLINE');
+  assert.ok(diag503.label.includes('503'));
+  assert.equal(diag503.shouldAutoSwitchProxy, false);
+
+  // Alternate mirror tried at most once on 503/OFFLINE, never looped
+  assert.equal(shouldTryAlternateStream(true, false, diag503), true);
+  assert.equal(shouldTryAlternateStream(true, true, diag503), false);
+  assert.equal(shouldTryAlternateStream(false, false, diag503), false);
+
+  // Verify WAPA channels have alternate mirror URLs configured
+  const wapa41 = BUILTIN_LATAM_CHANNELS.find((c) => c.id === 'pr-wapa-41');
+  const wapa42 = BUILTIN_LATAM_CHANNELS.find((c) => c.id === 'pr-wapa-deportes');
+  assert.ok(wapa41?.alternateStreamUrl?.startsWith('https://'));
+  assert.ok(wapa42?.alternateStreamUrl?.startsWith('https://'));
+});
+
+test('selectSpatialTarget prefers aligned neighbors in pass 1 and falls back to wide targets in pass 2 without dead ends', () => {
+  const osdChBtn = { left: 260, top: 820, right: 340, bottom: 862, width: 80, height: 42 };
+  const osdPauseBtn = { left: 350, top: 820, right: 440, bottom: 862, width: 90, height: 42 };
+  const navRailTop = { left: 12, top: 120, right: 72, bottom: 164, width: 60, height: 44 };
+  const navRailBottom = { left: 12, top: 340, right: 72, bottom: 384, width: 60, height: 44 };
+
+  // Pass 1: pressing RIGHT from CH+ hits aligned Pause button
+  assert.equal(
+    selectSpatialTarget(
+      osdChBtn,
+      [
+        { item: 'pause', rect: osdPauseBtn },
+        { item: 'navTop', rect: navRailTop },
+        { item: 'navBottom', rect: navRailBottom },
+      ],
+      'RIGHT'
+    ),
+    'pause'
+  );
+
+  // Pass 2: pressing LEFT from bottom OSD jumps cleanly to the nearest left nav rail item even when vertically offset
+  assert.equal(
+    selectSpatialTarget(
+      osdChBtn,
+      [
+        { item: 'pause', rect: osdPauseBtn },
+        { item: 'navTop', rect: navRailTop },
+        { item: 'navBottom', rect: navRailBottom },
+      ],
+      'LEFT'
+    ),
+    'navBottom'
+  );
+});
+
 

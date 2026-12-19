@@ -11,8 +11,10 @@ import type { Channel, HlsQualityLevel, StreamStatus } from '../types/tv';
 import {
   classifyHlsFailure,
   computeNextTransportAttempt,
+  shouldTryAlternateStream,
   type HlsFailureDiagnosis,
 } from '../utils/hlsDiagnostics';
+import { focusPreferredInScope } from '../utils/spatialNav';
 import {
   createNativeTvController,
   detectNativeTvEngine,
@@ -122,8 +124,17 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     (window.location.protocol === 'http:' || window.location.protocol === 'https:');
 
   const [nativeFallbackKey, setNativeFallbackKey] = useState<string | null>(null);
+  const [alternateStreamKey, setAlternateStreamKey] = useState<string | null>(null);
 
   const sessionKey = `${channel.id}:${useProxyOverride}:${retryNonce}:${useFallbackStream}:${channel.streamUrl}`;
+  const hasAlternateStream = Boolean(
+    !useFallbackStream &&
+      channel.alternateStreamUrl &&
+      channel.alternateStreamUrl !== channel.streamUrl
+  );
+  const usingAlternateStream =
+    hasAlternateStream && alternateStreamKey === sessionKey;
+
   const activeNativeEngine =
     nativeEngine && nativeFallbackKey !== sessionKey ? nativeEngine : null;
 
@@ -148,7 +159,9 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   const rawSourceUrl =
     useFallbackStream && channel.fallbackStreamUrl
       ? channel.fallbackStreamUrl
-      : channel.streamUrl;
+      : usingAlternateStream && channel.alternateStreamUrl
+        ? channel.alternateStreamUrl
+        : channel.streamUrl;
 
   const effectiveUrl = effectiveUseProxy
     ? `/api/proxy/hls?url=${encodeURIComponent(rawSourceUrl)}`
@@ -297,6 +310,12 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         },
         onError: (_code, message) => {
           clearWatchdog();
+          // Try alternate mirror URL first if available on native TV player
+          if (hasAlternateStream && !usingAlternateStream && !rendered) {
+            setStatusHint('Servidor principal fuera de aire · probando enlace alterno…');
+            setAlternateStreamKey(sessionKey);
+            return;
+          }
           // If Tizen AVPlay rejects a regional HLS playlist, automatically try hls.js once
           if (activeNativeEngine === 'tizen-avplay' && !rendered && Hls.isSupported()) {
             setNativeFallbackKey(sessionKey);
@@ -348,11 +367,13 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     setDiagnosis(null);
     setHasRenderedVideo(false);
     setStatusHint(
-      hasAutoSwitched
-        ? effectiveUseProxy
-          ? 'Alternando a proxy de servidor…'
-          : 'Alternando a conexión directa desde tu red…'
-        : null
+      usingAlternateStream
+        ? 'Servidor principal fuera de aire · probando enlace alterno…'
+        : hasAutoSwitched
+          ? effectiveUseProxy
+            ? 'Alternando a proxy de servidor…'
+            : 'Alternando a conexión directa desde tu red…'
+          : null
     );
 
     let currentLevels: HlsQualityLevel[] = [
@@ -401,6 +422,18 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
+      }
+
+      // Try alternate mirror stream URL once before surfacing an OFFLINE / 503 / TIMEOUT error
+      if (shouldTryAlternateStream(hasAlternateStream, usingAlternateStream, diag)) {
+        setStatusHint('Servidor principal fuera de aire · probando enlace alterno…');
+        emit({
+          status: 'reconnecting',
+          errorMessage: null,
+          diagnosisObj: null,
+        });
+        setAlternateStreamKey(sessionKey);
+        return;
       }
 
       if (hasServerProxy && !useFallbackStream) {
@@ -643,12 +676,29 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     channel.name,
     effectiveUrl,
     effectiveUseProxy,
+    hasAlternateStream,
     hasAutoSwitched,
     hasServerProxy,
     rawSourceUrl,
     sessionKey,
     useFallbackStream,
+    usingAlternateStream,
   ]);
+
+  // Auto-focus primary error recovery button on TV when an error card appears in fullscreen Live TV
+  useEffect(() => {
+    if (localStatus !== 'error' || isPip) return;
+    const id = window.setTimeout(() => {
+      // Only move focus if no higher-priority overlay (like Channel Drawer) is open
+      const drawerDialog = document.querySelector<HTMLElement>(
+        '[role="dialog"][data-tv-focus-scope="active"]'
+      );
+      if (!drawerDialog) {
+        focusPreferredInScope('[data-tv-error-primary="true"]');
+      }
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [localStatus, isPip, channel.id]);
 
   const isNativeVideoVisible = Boolean(
     activeNativeEngine && hasRenderedVideo && localStatus === 'playing'
@@ -765,14 +815,45 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
 
             {!isPip && (
               <div className="flex flex-wrap items-center gap-2 mt-5">
-                <button
-                  type="button"
-                  onClick={onRetry}
-                  className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-semibold whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  Reintentar
-                </button>
+                {diagnosis?.code === 'OFFLINE' ? (
+                  <>
+                    <button
+                      type="button"
+                      data-tv-error-primary="true"
+                      onClick={onNextChannel}
+                      className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-semibold whitespace-nowrap shrink-0"
+                    >
+                      Siguiente canal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1B2432] hover:bg-[#253143] border border-[#263244] text-slate-100 text-sm font-medium whitespace-nowrap shrink-0"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      Reintentar
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      data-tv-error-primary="true"
+                      onClick={onRetry}
+                      className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      Reintentar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onNextChannel}
+                      className="tv-focusable px-3.5 py-2 rounded-lg bg-[#1B2432] hover:bg-[#253143] border border-[#263244] text-slate-100 text-sm font-medium whitespace-nowrap shrink-0"
+                    >
+                      Siguiente canal
+                    </button>
+                  </>
+                )}
                 {hasServerProxy && (
                   <button
                     type="button"
@@ -800,13 +881,6 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                 >
                   <EyeOff className="w-4 h-4" />
                   Ocultar canal
-                </button>
-                <button
-                  type="button"
-                  onClick={onNextChannel}
-                  className="tv-focusable px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-[#1B2432] text-sm font-medium whitespace-nowrap shrink-0"
-                >
-                  Siguiente canal
                 </button>
               </div>
             )}

@@ -59,6 +59,16 @@ export function classifyHlsFailure(ctx: FailureContext): HlsFailureDiagnosis {
     };
   }
 
+  if (status === 503) {
+    return {
+      code: 'OFFLINE',
+      label: 'Emisión fuera de aire (HTTP 503)',
+      detail:
+        'Esta emisora no transmite 24/7 por internet o su servidor de origen está saturado/sin token en este momento. Puedes pasar al siguiente canal, reintentar más tarde o pegar una URL alterna en Fuentes y TV.',
+      shouldAutoSwitchProxy: false,
+    };
+  }
+
   if (status >= 500) {
     return {
       code: 'OFFLINE',
@@ -106,6 +116,26 @@ export function classifyHlsFailure(ctx: FailureContext): HlsFailureDiagnosis {
       'No fue posible reproducir esta señal en este momento. Puedes alternar el modo proxy, editar la URL del canal u ocultarlo.',
     shouldAutoSwitchProxy: true,
   };
+}
+
+/**
+ * Deterministic 1-hop alternate mirror failover:
+ * tries a channel's alternateStreamUrl at most once when primary fails with OFFLINE/TIMEOUT/GEOBLOCK.
+ */
+export function shouldTryAlternateStream(
+  hasAlternateUrl: boolean,
+  alreadyTriedAlternate: boolean,
+  diagnosis: HlsFailureDiagnosis
+): boolean {
+  if (!hasAlternateUrl || alreadyTriedAlternate) {
+    return false;
+  }
+  return (
+    diagnosis.code === 'OFFLINE' ||
+    diagnosis.code === 'TIMEOUT' ||
+    diagnosis.code === 'GEOBLOCK' ||
+    diagnosis.code === 'UNKNOWN'
+  );
 }
 
 /**

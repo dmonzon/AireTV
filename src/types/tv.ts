@@ -27,6 +27,7 @@ export interface Channel {
   city: string;
   category: ChannelCategory;
   streamUrl: string;
+  alternateStreamUrl?: string;
   fallbackStreamUrl?: string;
   useProxy?: boolean;
   tvgId: string;

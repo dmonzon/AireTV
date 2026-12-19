@@ -12,13 +12,15 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Channel, EpgProgram } from '../types/tv';
 import {
   formatClockTime,
   formatRemainingMinutes,
   getProgramProgress,
 } from '../utils/epgEngine';
+import { mapKeyEventToRemoteAction } from '../utils/remoteControl';
+import { focusPreferredInScope } from '../utils/spatialNav';
 import type { HlsPlayerTelemetry } from './HlsVideoPlayer';
 
 interface LiveOsdOverlayProps {
@@ -77,6 +79,41 @@ export const LiveOsdOverlay: React.FC<LiveOsdOverlayProps> = ({
   onInteract,
 }) => {
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+
+  const hasServerProxy =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+
+  // Close quality menu automatically if drawer opens or OSD hides
+  useEffect(() => {
+    if (drawerOpen || !visible) {
+      setQualityMenuOpen(false);
+    }
+  }, [drawerOpen, visible]);
+
+  // Focus active quality item when quality menu opens and allow Back to close it first
+  useEffect(() => {
+    if (!qualityMenuOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      focusPreferredInScope('[aria-checked="true"]');
+    }, 20);
+
+    const onKey = (e: KeyboardEvent) => {
+      if (mapKeyEventToRemoteAction(e) === 'BACK') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setQualityMenuOpen(false);
+        window.setTimeout(() => {
+          focusPreferredInScope('[data-tv-quality-trigger="true"]');
+        }, 20);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [qualityMenuOpen]);
 
   const progress = currentProgram ? getProgramProgress(currentProgram, nowMs) : 0;
   const activeQualityLabel =
@@ -233,6 +270,7 @@ export const LiveOsdOverlay: React.FC<LiveOsdOverlayProps> = ({
 
             <button
               type="button"
+              data-tv-osd-primary="true"
               onClick={onNextChannel}
               aria-label="Canal siguiente"
               className="tv-focusable inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 rounded-lg bg-[#131A24]/95 hover:bg-[#1B2432] border border-[#263244] text-xs xl:text-sm font-medium text-white whitespace-nowrap shrink-0"
@@ -284,6 +322,7 @@ export const LiveOsdOverlay: React.FC<LiveOsdOverlayProps> = ({
             <div className="relative">
               <button
                 type="button"
+                data-tv-quality-trigger="true"
                 onClick={() => setQualityMenuOpen((v) => !v)}
                 aria-expanded={qualityMenuOpen}
                 aria-label="Seleccionar calidad adaptativa HLS"
@@ -296,6 +335,7 @@ export const LiveOsdOverlay: React.FC<LiveOsdOverlayProps> = ({
               {qualityMenuOpen && (
                 <div
                   role="menu"
+                  data-tv-focus-scope="active"
                   aria-label="Niveles de calidad HLS"
                   className="absolute bottom-full left-0 mb-2 w-52 rounded-xl bg-[#131A24] border border-[#263244] p-1.5 shadow-2xl z-40"
                 >
@@ -330,7 +370,8 @@ export const LiveOsdOverlay: React.FC<LiveOsdOverlayProps> = ({
               )}
             </div>
 
-            {telemetry.engine !== 'tizen-avplay' &&
+            {hasServerProxy &&
+              telemetry.engine !== 'tizen-avplay' &&
               telemetry.engine !== 'android-exoplayer' && (
                 <button
                   type="button"
@@ -373,6 +414,7 @@ export const LiveOsdOverlay: React.FC<LiveOsdOverlayProps> = ({
       {drawerOpen && (
         <div
           role="dialog"
+          data-tv-focus-scope="active"
           aria-label="Lista rápida de canales"
           className="absolute top-0 right-0 bottom-0 z-40 w-[340px] max-w-[88vw] bg-[#0D131D]/96 border-l border-[#263244] flex flex-col backdrop-blur-md"
         >
@@ -403,6 +445,7 @@ export const LiveOsdOverlay: React.FC<LiveOsdOverlayProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  data-tv-active-channel={active ? 'true' : undefined}
                   onClick={() => {
                     onSelectChannel(item);
                     onToggleDrawer();

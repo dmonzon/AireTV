@@ -30,7 +30,11 @@ import {
   registerTizenRemoteKeys,
   reorderFavorites,
 } from './utils/remoteControl';
-import { focusFirstTvElement, moveSpatialFocus } from './utils/spatialNav';
+import {
+  focusFirstTvElement,
+  focusPreferredInScope,
+  moveSpatialFocus,
+} from './utils/spatialNav';
 import {
   buildLocalBackup,
   loadImportedChannels,
@@ -170,6 +174,8 @@ export default function App() {
   const osdTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastBackExitPromptRef = useRef<number>(0);
+  const drawerOpenRef = useRef<boolean>(false);
+  drawerOpenRef.current = drawerOpen;
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -182,10 +188,23 @@ export default function App() {
   const revealOsd = useCallback(() => {
     setOsdVisible(true);
     if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
-    osdTimerRef.current = window.setTimeout(() => {
-      setOsdVisible(false);
-    }, 5500);
+    if (!drawerOpenRef.current) {
+      osdTimerRef.current = window.setTimeout(() => {
+        if (!drawerOpenRef.current) {
+          setOsdVisible(false);
+        }
+      }, 5500);
+    }
   }, []);
+
+  useEffect(() => {
+    if (drawerOpen) {
+      if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+      setOsdVisible(true);
+    } else if (activeView === 'live' && osdVisible) {
+      revealOsd();
+    }
+  }, [drawerOpen, activeView, osdVisible, revealOsd]);
 
   useEffect(() => {
     revealOsd();
@@ -515,6 +534,7 @@ export default function App() {
         e.preventDefault();
         if (drawerOpen) {
           setDrawerOpen(false);
+          window.setTimeout(() => focusPreferredInScope('[data-tv-osd-primary="true"]'), 30);
         } else if (activeView !== 'live') {
           setActiveView('live');
         } else if (osdVisible) {
@@ -537,7 +557,9 @@ export default function App() {
         if (activeView === 'live' && !osdVisible && !drawerOpen) {
           e.preventDefault();
           revealOsd();
-          window.setTimeout(() => focusFirstTvElement(), 60);
+          window.setTimeout(() => {
+            focusPreferredInScope('[data-tv-error-primary="true"], [data-tv-osd-primary="true"]');
+          }, 30);
           return;
         }
         const activeEl =
@@ -552,7 +574,7 @@ export default function App() {
           }
         } else {
           e.preventDefault();
-          focusFirstTvElement();
+          focusPreferredInScope('[data-tv-active-channel="true"], [data-tv-osd-primary="true"]');
         }
         return;
       }
@@ -564,11 +586,40 @@ export default function App() {
         action === 'RIGHT'
       ) {
         e.preventDefault();
+
+        // Direct 10-foot Live TV shortcuts when OSD is hidden
         if (activeView === 'live' && !osdVisible && !drawerOpen) {
+          if (action === 'RIGHT') {
+            drawerOpenRef.current = true;
+            setDrawerOpen(true);
+            revealOsd();
+            return;
+          }
+          if (action === 'LEFT') {
+            revealOsd();
+            const navRail = document.querySelector<HTMLElement>('aside');
+            window.setTimeout(() => {
+              focusPreferredInScope('[aria-current="page"]', navRail);
+            }, 25);
+            return;
+          }
           revealOsd();
-          window.setTimeout(() => focusFirstTvElement(), 60);
+          window.setTimeout(() => {
+            focusPreferredInScope('[data-tv-error-primary="true"], [data-tv-osd-primary="true"]');
+          }, 30);
           return;
         }
+
+        // Pressing LEFT inside the right-hand Channel Drawer closes it smoothly
+        if (drawerOpen && action === 'LEFT') {
+          drawerOpenRef.current = false;
+          setDrawerOpen(false);
+          window.setTimeout(() => {
+            focusPreferredInScope('[data-tv-osd-primary="true"]');
+          }, 30);
+          return;
+        }
+
         revealOsd();
         moveSpatialFocus(action);
       }
@@ -589,14 +640,28 @@ export default function App() {
     updatePreferences,
   ]);
 
-  // Keep a visible Smart TV focus target whenever views or drawer open
+  // Keep a crisp, predictable Smart TV focus target whenever views or drawer open
   useEffect(() => {
     const id = window.setTimeout(() => {
+      if (drawerOpen) {
+        focusPreferredInScope('[data-tv-active-channel="true"]');
+        return;
+      }
+      if (activeView === 'live') {
+        const current = document.activeElement as HTMLElement | null;
+        if (!current || !current.classList.contains('tv-focusable')) {
+          focusPreferredInScope('[data-tv-error-primary="true"], [data-tv-osd-primary="true"]');
+        }
+        return;
+      }
       const current = document.activeElement as HTMLElement | null;
       if (!current || !current.classList.contains('tv-focusable')) {
-        focusFirstTvElement();
+        const main = document.querySelector<HTMLElement>('main');
+        if (!focusFirstTvElement(main)) {
+          focusFirstTvElement();
+        }
       }
-    }, 90);
+    }, 35);
     return () => window.clearTimeout(id);
   }, [activeView, drawerOpen]);
 
