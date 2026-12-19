@@ -473,7 +473,16 @@ test('build-smarttv lowers Tailwind v4 CSS and module HTML for Tizen 5.5 Chromiu
   assert.equal(/type=["']module["']/.test(tvHtml), false);
   assert.equal(/crossorigin/.test(tvHtml), false);
   assert.ok(tvHtml.includes('href="./icon.svg"'));
+  assert.ok(tvHtml.includes('$WEBAPIS/webapis/webapis.js'));
   assert.ok(tvHtml.includes('./assets/tv-polyfills.js'));
   assert.ok(tvHtml.includes('./assets/airetv-tv.js'));
+
+  // Tizen 5.5 Chromium 69 sends Unidentified/empty key with numeric keyCodes
+  assert.equal(mapKeyEventToRemoteAction({ key: 'Unidentified', keyCode: 37 }), 'LEFT');
+  assert.equal(mapKeyEventToRemoteAction({ key: '', keyCode: 38 }), 'UP');
+  assert.equal(mapKeyEventToRemoteAction({ key: 'Unidentified', keyCode: 39 }), 'RIGHT');
+  assert.equal(mapKeyEventToRemoteAction({ key: '', keyCode: 40 }), 'DOWN');
+  assert.equal(mapKeyEventToRemoteAction({ key: 'Unidentified', keyCode: 13 }), 'SELECT');
+  assert.equal(mapKeyEventToRemoteAction({ key: 'Unidentified', keyCode: 10073 }), 'YELLOW');
 });
 

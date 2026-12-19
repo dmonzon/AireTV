@@ -43,6 +43,7 @@
   outline: none;
 }
 
+.tv-focusable:focus,
 .tv-focusable:focus-visible,
 .tv-focusable[data-tv-focused="true"] {
   outline: 3px solid #F8FAFC;

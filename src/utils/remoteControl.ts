@@ -2,35 +2,69 @@ import type { Channel, RemoteAction } from '../types/tv';
 
 interface TizenTvInputDevice {
   registerKey: (keyName: string) => void;
+  registerKeyBatch?: (keyNames: string[]) => void;
   getKey?: (keyName: string) => { code: number } | undefined;
 }
 
 interface TizenGlobal {
   tvinputdevice?: TizenTvInputDevice;
+  application?: {
+    getCurrentApplication?: () => { exit?: () => void };
+  };
 }
 
 const TIZEN_KEYS_TO_REGISTER = [
   'ChannelUp',
   'ChannelDown',
+  'ChannelList',
+  'PreviousChannel',
   'ColorF0Red',
   'ColorF1Green',
   'ColorF2Yellow',
   'ColorF3Blue',
   'Info',
   'Guide',
+  'Tools',
+  'Menu',
   'MediaPlayPause',
   'MediaPlay',
   'MediaPause',
+  'MediaStop',
+  'MediaRewind',
+  'MediaFastForward',
+  '0',
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
 ];
 
 /**
  * Registers Samsung Tizen remote control hardware keys when running inside a Tizen Web App.
- * Safe no-op in standard browsers and Android TV WebViews.
+ * Uses `registerKeyBatch` when available (Tizen 4.0+) with per-key fallback.
  */
 export function registerTizenRemoteKeys(): string[] {
   const win = typeof window !== 'undefined' ? (window as unknown as { tizen?: TizenGlobal }) : null;
   const inputDevice = win?.tizen?.tvinputdevice;
-  if (!inputDevice || typeof inputDevice.registerKey !== 'function') {
+  if (!inputDevice) {
+    return [];
+  }
+
+  if (typeof inputDevice.registerKeyBatch === 'function') {
+    try {
+      inputDevice.registerKeyBatch(TIZEN_KEYS_TO_REGISTER);
+      return [...TIZEN_KEYS_TO_REGISTER];
+    } catch {
+      // Fall through to individual registration if one optional key is unsupported on this model
+    }
+  }
+
+  if (typeof inputDevice.registerKey !== 'function') {
     return [];
   }
 
@@ -44,6 +78,23 @@ export function registerTizenRemoteKeys(): string[] {
     }
   }
   return registered;
+}
+
+/**
+ * Exits cleanly on Samsung Tizen when the user confirms exit via double-Back.
+ */
+export function exitSmartTvApp(): boolean {
+  try {
+    const win = typeof window !== 'undefined' ? (window as unknown as { tizen?: TizenGlobal }) : null;
+    const app = win?.tizen?.application?.getCurrentApplication?.();
+    if (app && typeof app.exit === 'function') {
+      app.exit();
+      return true;
+    }
+  } catch {
+    // Not running on Tizen
+  }
+  return false;
 }
 
 export function detectSmartTvPlatform(): 'tizen' | 'webos' | 'android-tv' | 'web-tv' {
@@ -73,42 +124,62 @@ export interface KeyLikeEvent {
 }
 
 /**
- * Normalizes Samsung Tizen, Android TV D-Pad, and standard desktop keyboard events
- * into deterministic Smart TV remote actions.
+ * Normalizes Samsung Tizen, LG webOS, Android TV D-Pad, and desktop keyboard events
+ * into deterministic Smart TV remote actions. Checks numeric `keyCode` first because
+ * Tizen 5.5 (Chromium 69) often sends `key: "Unidentified"` or `""` on remote buttons.
  */
 export function mapKeyEventToRemoteAction(e: KeyLikeEvent): RemoteAction | null {
   const keyCode = e.keyCode ?? 0;
 
-  // Hardware TV keyCodes (Samsung Tizen + Android TV)
+  // Hardware TV keyCodes (Samsung Tizen 5.5+ / LG webOS / Android TV)
   switch (keyCode) {
+    case 37: // D-Pad Left
+      return 'LEFT';
+    case 38: // D-Pad Up
+      return 'UP';
+    case 39: // D-Pad Right
+      return 'RIGHT';
+    case 40: // D-Pad Down
+      return 'DOWN';
+    case 13: // D-Pad Center / OK / Enter
+      return 'SELECT';
     case 10009: // Tizen Return
     case 4: // Android TV Back
-    case 461: // webOS Back
+    case 461: // LG webOS Back
+    case 65385: // Tizen IME Cancel
       return 'BACK';
-    case 427: // Tizen ChannelUp
+    case 427: // Tizen / webOS ChannelUp
     case 166: // Android TV ChannelUp
+    case 33: // PageUp / webOS CH+
       return 'CHANNEL_UP';
-    case 428: // Tizen ChannelDown
+    case 428: // Tizen / webOS ChannelDown
     case 167: // Android TV ChannelDown
+    case 34: // PageDown / webOS CH-
       return 'CHANNEL_DOWN';
-    case 458: // Tizen Guide
+    case 458: // Tizen / webOS Guide
     case 172: // Android TV Guide
+    case 10135: // Tizen Tools
       return 'GUIDE';
+    case 10073: // Tizen ChannelList -> quick channel drawer
+      return 'YELLOW';
     case 457: // Tizen Info
     case 165: // Android TV Info
       return 'INFO';
-    case 403: // Tizen Red (F0)
+    case 403: // Red (F0) -> Toggle Favorite
       return 'FAVORITE';
-    case 404: // Tizen Green (F1)
+    case 404: // Green (F1) -> Open EPG Guide
       return 'GREEN';
-    case 405: // Tizen Yellow (F2)
+    case 405: // Yellow (F2) -> Toggle Channel List Drawer
       return 'YELLOW';
-    case 406: // Tizen Blue (F3)
+    case 406: // Blue (F3) -> Open Favorites
       return 'BLUE';
     case 415: // MediaPlay
     case 19: // MediaPause
+    case 413: // MediaStop
     case 10252: // Tizen MediaPlayPause
       return 'PLAY_PAUSE';
+    case 449: // Tizen VolumeMute
+      return 'MUTE';
     default:
       break;
   }

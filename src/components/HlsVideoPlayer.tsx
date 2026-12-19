@@ -22,9 +22,9 @@ import {
 } from '../utils/tvNativePlayer';
 
 const BACKDROPS = {
-  noticias: '/src/assets/images/backdrop_broadcast_news_1796775667004.jpg',
-  deportes: '/src/assets/images/backdrop_stadium_sports_1796775668876.jpg',
-  regional: '/src/assets/images/backdrop_latam_regional_1796775667568.jpg',
+  noticias: './src/assets/images/backdrop_broadcast_news_1796775667004.jpg',
+  deportes: './src/assets/images/backdrop_stadium_sports_1796775668876.jpg',
+  regional: './src/assets/images/backdrop_latam_regional_1796775667568.jpg',
 };
 
 const STARTUP_WATCHDOG_MS = 8500;
@@ -117,21 +117,30 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     switched: false,
   });
 
+  const hasServerProxy =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+
+  const [nativeFallbackKey, setNativeFallbackKey] = useState<string | null>(null);
+
   const sessionKey = `${channel.id}:${useProxyOverride}:${retryNonce}:${useFallbackStream}:${channel.streamUrl}`;
+  const activeNativeEngine =
+    nativeEngine && nativeFallbackKey !== sessionKey ? nativeEngine : null;
 
   useEffect(() => {
     setAutoProxyMode({
       key: sessionKey,
-      useProxy: useProxyOverride,
+      useProxy: hasServerProxy ? useProxyOverride : false,
       switched: false,
     });
-  }, [sessionKey, useProxyOverride]);
+  }, [hasServerProxy, sessionKey, useProxyOverride]);
 
-  const effectiveUseProxy = useFallbackStream
-    ? false
-    : autoProxyMode.key === sessionKey
-      ? autoProxyMode.useProxy
-      : useProxyOverride;
+  const effectiveUseProxy =
+    !hasServerProxy || useFallbackStream
+      ? false
+      : autoProxyMode.key === sessionKey
+        ? autoProxyMode.useProxy
+        : useProxyOverride;
 
   const hasAutoSwitched =
     autoProxyMode.key === sessionKey ? autoProxyMode.switched : false;
@@ -218,7 +227,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   useEffect(() => {
     // 1. Native Smart TV Engine (Samsung Tizen AVPlay or Android TV Media3 ExoPlayer)
     // Connects directly from the TV's home network with zero browser CORS restrictions.
-    if (nativeEngine) {
+    if (activeNativeEngine) {
       let cancelled = false;
       let rendered = false;
       let watchdogTimer: number | null = null;
@@ -239,7 +248,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         if (opts?.diag !== undefined) setDiagnosis(opts.diag);
         onTelemetryRef.current({
           status,
-          engine: nativeEngine,
+          engine: activeNativeEngine,
           levels: [{ index: -1, label: 'Auto (Nativo TV)', height: 0, bitrateKbps: 0 }],
           activeLevelIndex: -1,
           currentHeight: opts?.height ?? null,
@@ -254,7 +263,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       setDiagnosis(null);
       setHasRenderedVideo(false);
       setStatusHint(
-        nativeEngine === 'tizen-avplay'
+        activeNativeEngine === 'tizen-avplay'
           ? 'Conectando vía Samsung Tizen AVPlay…'
           : 'Conectando vía Android TV ExoPlayer…'
       );
@@ -262,6 +271,10 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
 
       watchdogTimer = window.setTimeout(() => {
         if (cancelled || rendered) return;
+        if (activeNativeEngine === 'tizen-avplay' && Hls.isSupported()) {
+          setNativeFallbackKey(sessionKey);
+          return;
+        }
         const diag = classifyHlsFailure({
           errorType: 'timeout',
           details: 'startupTimeout',
@@ -270,7 +283,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         emitNative('error', { diag });
       }, STARTUP_WATCHDOG_MS);
 
-      const ctrl = createNativeTvController(nativeEngine, {
+      const ctrl = createNativeTvController(activeNativeEngine, {
         onLoading: () => emitNative('loading', { diag: null }),
         onBuffering: () => {
           if (rendered) emitNative('buffering');
@@ -284,11 +297,16 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         },
         onError: (_code, message) => {
           clearWatchdog();
+          // If Tizen AVPlay rejects a regional HLS playlist, automatically try hls.js once
+          if (activeNativeEngine === 'tizen-avplay' && !rendered && Hls.isSupported()) {
+            setNativeFallbackKey(sessionKey);
+            return;
+          }
           emitNative('error', {
             diag: {
               code: 'OFFLINE',
               label:
-                nativeEngine === 'tizen-avplay'
+                activeNativeEngine === 'tizen-avplay'
                   ? 'Error en Tizen AVPlay'
                   : 'Error en Android TV ExoPlayer',
               detail: message,
@@ -385,7 +403,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         hlsRef.current = null;
       }
 
-      if (!useFallbackStream) {
+      if (hasServerProxy && !useFallbackStream) {
         const nextAttempt = computeNextTransportAttempt(
           effectiveUseProxy,
           hasAutoSwitched,
@@ -620,25 +638,28 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       video.removeEventListener('waiting', handleWaiting);
     };
   }, [
+    activeNativeEngine,
     channel.id,
     channel.name,
     effectiveUrl,
     effectiveUseProxy,
     hasAutoSwitched,
-    nativeEngine,
+    hasServerProxy,
     rawSourceUrl,
     sessionKey,
     useFallbackStream,
   ]);
 
-  const isNativeVideoVisible = Boolean(nativeEngine && hasRenderedVideo && localStatus === 'playing');
+  const isNativeVideoVisible = Boolean(
+    activeNativeEngine && hasRenderedVideo && localStatus === 'playing'
+  );
 
   return (
     <div
       ref={containerRef}
       data-testid="hls-player-surface"
       data-stream-status={localStatus}
-      data-playback-engine={nativeEngine ?? (Hls.isSupported() ? 'hls-js' : 'native-hls')}
+      data-playback-engine={activeNativeEngine ?? (Hls.isSupported() ? 'hls-js' : 'native-hls')}
       className={`relative w-full h-full overflow-hidden select-none ${
         isNativeVideoVisible ? 'bg-transparent' : 'bg-[#0A0E14]'
       }`}
@@ -661,14 +682,14 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       />
 
       {/* Samsung Tizen AVPlay hardware video hole-punch surface */}
-      {nativeEngine === 'tizen-avplay' ? (
+      {activeNativeEngine === 'tizen-avplay' ? (
         <object
           id="av-player"
           type="application/avplayer"
           aria-label={`Reproductor nativo Tizen para ${channel.name}`}
           className="relative z-10 w-full h-full bg-transparent"
         />
-      ) : nativeEngine === 'android-exoplayer' ? (
+      ) : activeNativeEngine === 'android-exoplayer' ? (
         /* Android TV ExoPlayer renders hardware video behind this transparent WebView */
         <div
           aria-label={`Superficie transparente Android TV ExoPlayer para ${channel.name}`}
@@ -752,14 +773,16 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                   <RefreshCw className="w-4 h-4" />
                   Reintentar
                 </button>
-                <button
-                  type="button"
-                  onClick={onToggleProxy}
-                  className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1B2432] hover:bg-[#253143] border border-[#263244] text-slate-100 text-sm font-medium whitespace-nowrap shrink-0"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  {effectiveUseProxy ? 'Probar conexión directa' : 'Usar proxy servidor'}
-                </button>
+                {hasServerProxy && (
+                  <button
+                    type="button"
+                    onClick={onToggleProxy}
+                    className="tv-focusable inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1B2432] hover:bg-[#253143] border border-[#263244] text-slate-100 text-sm font-medium whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    {effectiveUseProxy ? 'Probar conexión directa' : 'Usar proxy servidor'}
+                  </button>
+                )}
                 {channel.fallbackStreamUrl && !useFallbackStream && (
                   <button
                     type="button"

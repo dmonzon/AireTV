@@ -24,12 +24,13 @@ import type {
 import { getCurrentProgram, getNextProgram } from './utils/epgEngine';
 import { parseM3uPlaylist } from './utils/m3uParser';
 import {
+  exitSmartTvApp,
   getAdjacentChannel,
   mapKeyEventToRemoteAction,
   registerTizenRemoteKeys,
   reorderFavorites,
 } from './utils/remoteControl';
-import { moveSpatialFocus } from './utils/spatialNav';
+import { focusFirstTvElement, moveSpatialFocus } from './utils/spatialNav';
 import {
   buildLocalBackup,
   loadImportedChannels,
@@ -168,6 +169,7 @@ export default function App() {
 
   const osdTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const lastBackExitPromptRef = useRef<number>(0);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -396,11 +398,20 @@ export default function App() {
     [activeChannel.id, showToast]
   );
 
-  const activeUseProxy =
-    proxyOverrideByChannel[activeChannel.id] ??
-    (preferences.useServerProxyByDefault || Boolean(activeChannel.useProxy));
+  const hasServerProxy =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+
+  const activeUseProxy = hasServerProxy
+    ? proxyOverrideByChannel[activeChannel.id] ??
+      (preferences.useServerProxyByDefault || Boolean(activeChannel.useProxy))
+    : false;
 
   const toggleCurrentProxy = useCallback(() => {
+    if (!hasServerProxy) {
+      showToast('Modo Smart TV nativo: conexión directa desde tu red');
+      return;
+    }
     setUseFallbackStream(false);
     setProxyOverrideByChannel((prev) => {
       const nextVal = !(
@@ -413,7 +424,13 @@ export default function App() {
       return { ...prev, [activeChannel.id]: nextVal };
     });
     setRetryNonce((n) => n + 1);
-  }, [activeChannel.id, activeChannel.useProxy, preferences.useServerProxyByDefault, showToast]);
+  }, [
+    activeChannel.id,
+    activeChannel.useProxy,
+    hasServerProxy,
+    preferences.useServerProxyByDefault,
+    showToast,
+  ]);
 
   // Unified Smart TV Remote Control & Spatial D-Pad Keyboard Listener
   useEffect(() => {
@@ -475,14 +492,67 @@ export default function App() {
         revealOsd();
         return;
       }
+      if (action === 'GREEN') {
+        e.preventDefault();
+        setDrawerOpen(false);
+        setActiveView((prev) => (prev === 'epg' ? 'live' : 'epg'));
+        return;
+      }
+      if (action === 'YELLOW') {
+        e.preventDefault();
+        setActiveView('live');
+        setDrawerOpen((v) => !v);
+        revealOsd();
+        return;
+      }
+      if (action === 'BLUE') {
+        e.preventDefault();
+        setDrawerOpen(false);
+        setActiveView((prev) => (prev === 'favoritos' ? 'live' : 'favoritos'));
+        return;
+      }
       if (action === 'BACK') {
         e.preventDefault();
         if (drawerOpen) {
           setDrawerOpen(false);
         } else if (activeView !== 'live') {
           setActiveView('live');
+        } else if (osdVisible) {
+          setOsdVisible(false);
         } else {
-          setOsdVisible((v) => !v);
+          const now = Date.now();
+          if (now - lastBackExitPromptRef.current < 2600) {
+            if (!exitSmartTvApp()) {
+              revealOsd();
+            }
+          } else {
+            lastBackExitPromptRef.current = now;
+            showToast('Presiona Volver otra vez para salir de AireTV');
+          }
+        }
+        return;
+      }
+
+      if (action === 'SELECT') {
+        if (activeView === 'live' && !osdVisible && !drawerOpen) {
+          e.preventDefault();
+          revealOsd();
+          window.setTimeout(() => focusFirstTvElement(), 60);
+          return;
+        }
+        const activeEl =
+          (document.activeElement as HTMLElement | null) ||
+          document.querySelector<HTMLElement>('[data-tv-focused="true"]');
+        // On Tizen 5.5 Chromium 69, OK/Enter often fires keyCode 13 with key="Unidentified" or ""
+        // so native button activation may not trigger automatically unless clicked explicitly.
+        if (activeEl && activeEl.classList.contains('tv-focusable')) {
+          if (e.key !== 'Enter' && e.key !== ' ') {
+            e.preventDefault();
+            activeEl.click();
+          }
+        } else {
+          e.preventDefault();
+          focusFirstTvElement();
         }
         return;
       }
@@ -496,6 +566,7 @@ export default function App() {
         e.preventDefault();
         if (activeView === 'live' && !osdVisible && !drawerOpen) {
           revealOsd();
+          window.setTimeout(() => focusFirstTvElement(), 60);
           return;
         }
         revealOsd();
@@ -513,9 +584,21 @@ export default function App() {
     osdVisible,
     preferences.muted,
     revealOsd,
+    showToast,
     toggleFavorite,
     updatePreferences,
   ]);
+
+  // Keep a visible Smart TV focus target whenever views or drawer open
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const current = document.activeElement as HTMLElement | null;
+      if (!current || !current.classList.contains('tv-focusable')) {
+        focusFirstTvElement();
+      }
+    }, 90);
+    return () => window.clearTimeout(id);
+  }, [activeView, drawerOpen]);
 
   // Source importers
   const handleImportM3uText = useCallback(

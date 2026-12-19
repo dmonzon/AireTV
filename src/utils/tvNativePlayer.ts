@@ -143,12 +143,27 @@ export interface NativePlayerController {
   destroy: () => void;
 }
 
-function normalizeRect(rect: NativeVideoRect): NativeVideoRect {
+function normalizeRect(rect: NativeVideoRect, forTizen = false): NativeVideoRect {
+  let x = rect.x;
+  let y = rect.y;
+  let width = rect.width;
+  let height = rect.height;
+
+  // Samsung Tizen AVPlay always expects coordinates in 1920x1080 logical plane
+  if (forTizen && typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+    const scaleX = 1920 / window.innerWidth;
+    const scaleY = 1080 / window.innerHeight;
+    x *= scaleX;
+    y *= scaleY;
+    width *= scaleX;
+    height *= scaleY;
+  }
+
   return {
-    x: Math.max(0, Math.round(rect.x)),
-    y: Math.max(0, Math.round(rect.y)),
-    width: Math.max(160, Math.round(rect.width)),
-    height: Math.max(90, Math.round(rect.height)),
+    x: Math.max(0, Math.round(x)),
+    y: Math.max(0, Math.round(y)),
+    width: Math.max(160, Math.round(width)),
+    height: Math.max(90, Math.round(height)),
   };
 }
 
@@ -189,15 +204,23 @@ export function createNativeTvController(
           callbacks.onError?.('INVALID_URL', 'Enlace de señal no válido para Tizen AVPlay.');
           return false;
         }
-        const box = normalizeRect(rect);
+        const box = normalizeRect(rect, true);
         callbacks.onLoading?.();
         safeClose();
 
         try {
           avplay.open(url.trim());
           avplay.setDisplayRect(box.x, box.y, box.width, box.height);
-          avplay.setDisplayMethod?.('PLAYER_DISPLAY_MODE_LETTER_BOX');
-          avplay.setStreamingProperty?.('ADAPTIVE_INFO', 'FIXED_MAX_RESOLUTION=1920x1080');
+          try {
+            avplay.setDisplayMethod?.('PLAYER_DISPLAY_MODE_LETTER_BOX');
+          } catch {
+            // Optional display method
+          }
+          try {
+            avplay.setStreamingProperty?.('ADAPTIVE_INFO', 'FIXED_MAX_RESOLUTION=1920x1080');
+          } catch {
+            // Some Tizen 5.5 models reject FIXED_MAX_RESOLUTION on non-ABR streams
+          }
 
           avplay.setListener({
             onbufferingstart: () => {
@@ -231,23 +254,37 @@ export function createNativeTvController(
                 callbacks.onError?.('PLAY_FAILED', 'No se pudo iniciar la reproducción en Tizen AVPlay.');
               }
             },
-            () => {
+            (err) => {
               if (!destroyed) {
+                const detail =
+                  err && typeof err === 'object' && 'message' in err
+                    ? String((err as { message?: unknown }).message || '')
+                    : err
+                      ? String(err)
+                      : '';
                 callbacks.onError?.(
                   'PREPARE_FAILED',
-                  'La emisora no respondió al reproductor nativo Tizen AVPlay.'
+                  detail
+                    ? `La emisora no respondió a Tizen AVPlay (${detail}).`
+                    : 'La emisora no respondió al reproductor nativo Tizen AVPlay.'
                 );
               }
             }
           );
           return true;
-        } catch {
-          callbacks.onError?.('OPEN_FAILED', 'Error al abrir la señal HLS en Samsung Tizen.');
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : '';
+          callbacks.onError?.(
+            'OPEN_FAILED',
+            detail
+              ? `Error al abrir la señal HLS en Samsung Tizen (${detail}).`
+              : 'Error al abrir la señal HLS en Samsung Tizen.'
+          );
           return false;
         }
       },
       setRect(rect) {
-        const box = normalizeRect(rect);
+        const box = normalizeRect(rect, true);
         try {
           avplay.setDisplayRect(box.x, box.y, box.width, box.height);
         } catch {

@@ -134,6 +134,22 @@ const TV_POLYFILLS_JS = `/* AireTV Smart TV Runtime Polyfills (Tizen 5.5 Chromiu
       return controller.signal;
     };
   }
+  if (typeof window.reportError !== 'function') {
+    window.reportError = function (err) {
+      if (typeof console !== 'undefined' && console.error) {
+        console.error(err);
+      }
+    };
+  }
+  if (typeof window.crypto !== 'undefined' && typeof window.crypto.randomUUID !== 'function') {
+    window.crypto.randomUUID = function () {
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+        var r = (Math.random() * 16) | 0;
+        var v = c === 'x' ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+      });
+    };
+  }
 
   /* On-TV diagnostic safety net: only displays if React fails to mount into #root */
   var bootErrors = [];
@@ -443,8 +459,10 @@ export function transformSmartTvHtml(html, cssHref = './assets/airetv-tv.css') {
   // Convert root-relative icon paths to relative paths for file:// Smart TV packages
   out = out.replace(/href="\/(icon\.svg|apple-touch-icon\.png|pwa-[^"]+)"/g, 'href="./$1"');
 
-  // Inject classic polyfills + IIFE bundle right before </body>
+  // Inject Samsung Tizen $WEBAPIS (resolved natively by Tizen 5.5+ WebEngine; safely ignored on webOS)
+  // followed by classic ES5 polyfills + IIFE bundle right before </body>
   const scriptsBlock =
+    '    <script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>\n' +
     '    <script src="./assets/tv-polyfills.js"></script>\n' +
     '    <script defer src="./assets/airetv-tv.js"></script>\n  </body>';
 
@@ -482,6 +500,9 @@ async function runSmartTvBuild() {
     bundle: true,
     format: 'iife',
     target: ['chrome56', 'es2017'],
+    define: {
+      'import.meta.url': 'window.location.href',
+    },
     minify: true,
     outfile: tvJsOut,
     logLevel: 'warning',

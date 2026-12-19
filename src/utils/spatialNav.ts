@@ -13,6 +13,41 @@ function isElementVisible(el: HTMLElement): boolean {
   return true;
 }
 
+function applyTvFocus(el: HTMLElement): void {
+  const prev = document.querySelectorAll<HTMLElement>('[data-tv-focused="true"]');
+  for (let i = 0; i < prev.length; i++) {
+    prev[i].removeAttribute('data-tv-focused');
+  }
+  el.setAttribute('data-tv-focused', 'true');
+  try {
+    el.focus({ preventScroll: false });
+  } catch {
+    el.focus();
+  }
+  try {
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  } catch {
+    try {
+      el.scrollIntoView(false);
+    } catch {
+      // Ignore scroll failures on detached elements
+    }
+  }
+}
+
+/**
+ * Focuses the first visible `.tv-focusable` element inside a container (or the whole document).
+ */
+export function focusFirstTvElement(container?: HTMLElement | null): HTMLElement | null {
+  const root = container ?? document;
+  const candidates = Array.from(root.querySelectorAll<HTMLElement>('.tv-focusable')).filter(
+    isElementVisible
+  );
+  if (candidates.length === 0) return null;
+  applyTvFocus(candidates[0]);
+  return candidates[0];
+}
+
 /**
  * Geometric 10-foot spatial navigation engine for Smart TV D-Pad arrows.
  * Finds the nearest visible `.tv-focusable` element in the given direction.
@@ -24,11 +59,12 @@ export function moveSpatialFocus(direction: NavDirection): HTMLElement | null {
 
   if (candidates.length === 0) return null;
 
-  const active = document.activeElement as HTMLElement | null;
+  const active =
+    (document.activeElement as HTMLElement | null) ||
+    document.querySelector<HTMLElement>('[data-tv-focused="true"]');
   if (!active || !candidates.includes(active)) {
     const first = candidates[0];
-    first.focus({ preventScroll: false });
-    first.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    applyTvFocus(first);
     return first;
   }
 
@@ -82,8 +118,7 @@ export function moveSpatialFocus(direction: NavDirection): HTMLElement | null {
   }
 
   if (best) {
-    best.focus({ preventScroll: false });
-    best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    applyTvFocus(best);
   }
   return best;
 }
