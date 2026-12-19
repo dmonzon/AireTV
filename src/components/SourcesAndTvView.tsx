@@ -1038,7 +1038,7 @@ export const SourcesAndTvView: React.FC<SourcesAndTvViewProps> = ({
                   <p className="font-semibold text-white">LG webOS TV (.ipk)</p>
                   <ol className="mt-2 space-y-1.5 list-decimal list-inside text-slate-300">
                     <li>Instala <strong>Developer Mode</strong> desde la LG Content Store, activa el modo desarrollador y habilita <strong>Key Server</strong>.</li>
-                    <li>Ejecuta <span className="font-mono text-white">npx vite build --base=./</span> y coloca <span className="font-mono">appinfo.json</span> dentro de <span className="font-mono">dist/</span>.</li>
+                    <li>Ejecuta <span className="font-mono text-white">npm run build:tv</span> (genera <span className="font-mono">dist/</span> compatible con Chromium TV y copia <span className="font-mono">appinfo.json</span>).</li>
                     <li>Empaqueta e instala con <span className="font-mono text-white">ares-package dist</span> y <span className="font-mono text-white">ares-install -d tv app.airetv.smarttv_1.0.0_all.ipk</span>.</li>
                   </ol>
                 </div>
@@ -1055,9 +1055,9 @@ export const SourcesAndTvView: React.FC<SourcesAndTvViewProps> = ({
                 <div className="p-4 rounded-lg bg-[#0A0E14] border border-[#263244]">
                   <p className="font-semibold text-white">Samsung Tizen TV (.wgt · VS Code)</p>
                   <ol className="mt-2 space-y-1.5 list-decimal list-inside text-slate-300">
-                    <li>Compila con <span className="font-mono text-white">npx vite build --base=./</span>, copia <span className="font-mono">config.xml</span> en <span className="font-mono">dist/</span> y ábrelo en <strong>VS Code</strong> con la extensión <strong>Tizen TV</strong>.</li>
-                    <li>Crea tu certificado Samsung con <span className="font-mono text-white">Tizen TV: Run Certificate Manager</span> y configura la IP del TV con <span className="font-mono text-white">Set Target Device Address</span>.</li>
-                    <li>Empaqueta e instala ejecutando <span className="font-mono text-white">Build Signed Package</span> y <span className="font-mono text-white">Launch Application</span>.</li>
+                    <li>Ejecuta <span className="font-mono text-white">npm run build:tv</span> (prepara <span className="font-mono">dist/</span> compatible con Tizen 5.5+ y copia <span className="font-mono">config.xml</span>).</li>
+                    <li>Conecta tu TV en <strong>VS Code → Tizen Device Manager</strong> y crea tu certificado Samsung en <strong>Certificate Manager</strong>.</li>
+                    <li>Firma e instala con <span className="font-mono text-white">tizen package -t wgt -s TV -- dist</span> y <span className="font-mono text-white">tizen install -n AireTV.wgt -t NOMBRE_TV -- dist</span>.</li>
                   </ol>
                 </div>
               </div>

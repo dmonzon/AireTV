@@ -6,11 +6,16 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const isTvBuild = process.env.BUILD_TARGET === 'tv';
+
   return {
+    base: isTvBuild ? './' : '/',
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
+      ...(!isTvBuild
+        ? [
+            VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
@@ -97,7 +102,9 @@ export default defineConfig(() => {
           enabled: true,
           type: 'module',
         },
-      }),
+            }),
+          ]
+        : []),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." still resolve in production builds.
       {

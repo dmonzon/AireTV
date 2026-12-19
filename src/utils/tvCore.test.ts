@@ -439,3 +439,41 @@ test('tvNativePlayer detects Tizen AVPlay and Android ExoPlayer bridges and vali
   androidCtrl.destroy();
   assert.equal(androidHost.__airetvNativeEvent, undefined);
 });
+
+test('build-smarttv lowers Tailwind v4 CSS and module HTML for Tizen 5.5 Chromium 69', async () => {
+  const mod = (await import('../../scripts/build-smarttv.mjs')) as {
+    unwrapCascadeLayers: (css: string) => string;
+    lowerCssForSmartTv: (css: string) => string;
+    transformSmartTvHtml: (html: string, cssHref?: string) => string;
+  };
+
+  const sampleCss = `
+    @layer theme, base, utilities;
+    @layer theme { :root { --color-white: #ffffff; --color-bg: oklch(0.2 0.02 250); } }
+    @layer utilities {
+      @supports (color: color-mix(in lab, red, red)) {
+        .bg-glass { background-color: color-mix(in oklab, var(--color-white) 25%, transparent); }
+      }
+      .overlay { inset: 0; }
+    }
+  `;
+  const lowered = mod.lowerCssForSmartTv(sampleCss);
+  assert.equal(/@layer\b/.test(lowered), false, 'Should strip all @layer rules');
+  assert.equal(/oklch\(/.test(lowered), false, 'Should convert oklch() to rgb/hex');
+  assert.equal(/color-mix\(/.test(lowered), false, 'Should resolve color-mix() and unwrap @supports');
+  assert.ok(
+    lowered.includes('#ffffff40') ||
+      lowered.includes('rgba(255,255,255,.25)') ||
+      lowered.includes('rgba(255, 255, 255, 0.25)')
+  );
+  assert.ok(lowered.includes('top:0') && lowered.includes('bottom:0'));
+
+  const sampleHtml = `<!doctype html><html><head><link rel="icon" href="/icon.svg"><script type="module" crossorigin src="./assets/index-abc.js"></script><link rel="stylesheet" crossorigin href="./assets/index-abc.css"></head><body><div id="root"></div></body></html>`;
+  const tvHtml = mod.transformSmartTvHtml(sampleHtml);
+  assert.equal(/type=["']module["']/.test(tvHtml), false);
+  assert.equal(/crossorigin/.test(tvHtml), false);
+  assert.ok(tvHtml.includes('href="./icon.svg"'));
+  assert.ok(tvHtml.includes('./assets/tv-polyfills.js'));
+  assert.ok(tvHtml.includes('./assets/airetv-tv.js'));
+});
+
