@@ -654,6 +654,11 @@ export default function App() {
         }
         return;
       }
+      if (activeView === 'epg') {
+        const main = document.querySelector<HTMLElement>('main');
+        focusPreferredInScope('[data-tv-epg-active-channel="true"]', main);
+        return;
+      }
       const current = document.activeElement as HTMLElement | null;
       if (!current || !current.classList.contains('tv-focusable')) {
         const main = document.querySelector<HTMLElement>('main');
@@ -823,7 +828,7 @@ export default function App() {
   const isNativeVideoActive =
     (telemetry.engine === 'tizen-avplay' || telemetry.engine === 'android-exoplayer') &&
     telemetry.status === 'playing' &&
-    activeView === 'live';
+    (activeView === 'live' || activeView === 'epg');
 
   useEffect(() => {
     if (typeof document === 'undefined') return;

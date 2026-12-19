@@ -15,6 +15,7 @@ import {
   getCurrentProgram,
   getProgramProgress,
   getTimelineOriginMs,
+  resolveEpgChannelActivation,
 } from '../utils/epgEngine';
 
 const HALF_HOUR_MS = 30 * 60 * 1000;
@@ -118,40 +119,58 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
       ? getProgramProgress(inspectedProgram, nowMs)
       : 0;
 
+  const handleEpgActivate = (ch: Channel, program: EpgProgram | null) => {
+    setInspected({
+      channel: ch,
+      program: program ?? getCurrentProgram(epgPrograms, ch.tvgId, nowMs),
+    });
+    const { goFullscreen } = resolveEpgChannelActivation(ch.id, activeChannel.id);
+    onTuneChannel(ch, goFullscreen);
+  };
+
+  const inspectedIsActive = inspectedChannel.id === activeChannel.id;
+
   return (
-    <div className="flex flex-col h-full w-full overflow-hidden bg-[#0A0E14]">
-      {/* Top Broadcast Preview Band: PiP Video (Left) + Program Inspection (Right) */}
-      <div className="shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 px-6 pt-5 pb-4 border-b border-[#263244] bg-[#0D131D]/70">
-        {/* Live PiP Container */}
-        <div className="lg:col-span-4 xl:col-span-4">
-          <div className="relative aspect-video w-full rounded-xl overflow-hidden border border-[#263244] bg-[#0A0E14]">
-            {pipSlot}
-            <div className="absolute bottom-2 left-2.5 right-2.5 z-30 flex items-center justify-between px-2.5 py-1 rounded bg-[#0A0E14]/80 text-xs text-slate-200 pointer-events-none">
-              <span className="font-mono font-semibold tabular-nums truncate">
-                {activeChannel.number} · {activeChannel.name}
-              </span>
-              <span className="text-[#E11D48] font-semibold shrink-0 ml-2">En vivo</span>
-            </div>
+    <div className="flex flex-col h-full w-full overflow-hidden bg-transparent">
+      {/* Top Broadcast Preview Band (40% viewport height): Large Live Video (Left) + Program Inspection (Right) */}
+      <div
+        data-testid="epg-preview-panel"
+        className="h-[40%] min-h-[260px] shrink-0 flex flex-col lg:flex-row border-b border-[#263244] bg-transparent overflow-hidden"
+      >
+        {/* Large Live PiP Video Window (explicit % width + full band height for Chromium 69 / Tizen 5.5) */}
+        <div
+          data-testid="epg-pip-frame"
+          onClick={() => onTuneChannel(activeChannel, true)}
+          className="relative w-full lg:w-[52%] h-full shrink-0 overflow-hidden border-b lg:border-b-0 lg:border-r border-[#263244] bg-transparent cursor-pointer"
+        >
+          {pipSlot}
+          <div className="absolute bottom-3 left-3 right-3 z-30 flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#0A0E14]/82 border border-[#263244]/80 text-xs text-slate-200 pointer-events-none">
+            <span className="font-mono font-semibold tabular-nums truncate">
+              {activeChannel.number} · {activeChannel.name}
+            </span>
+            <span className="text-[#E11D48] font-semibold shrink-0 ml-2">
+              En vivo · OK para pantalla completa
+            </span>
           </div>
         </div>
 
         {/* Focused Program Detail Panel */}
-        <div className="lg:col-span-8 xl:col-span-8 flex flex-col justify-between min-w-0">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-slate-400">
-                <span className="font-mono font-semibold text-white tabular-nums">
+        <div className="flex-1 h-full flex flex-col justify-between min-w-0 px-6 py-4 bg-[#0D131D] overflow-hidden">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-slate-400 min-w-0">
+                <span className="font-mono font-semibold text-white tabular-nums shrink-0">
                   Canal {inspectedChannel.number}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="text-slate-200 font-medium">{inspectedChannel.name}</span>
+                <span className="text-slate-200 font-medium truncate">{inspectedChannel.name}</span>
                 <span aria-hidden="true">·</span>
-                <span>{inspectedChannel.country}</span>
+                <span className="shrink-0">{inspectedChannel.country}</span>
                 <span aria-hidden="true">·</span>
-                <span className="capitalize">{inspectedChannel.category}</span>
+                <span className="capitalize shrink-0">{inspectedChannel.category}</span>
               </div>
               {inspectedProgram && (
-                <div className="flex items-center gap-2 text-xs font-mono text-slate-300 tabular-nums">
+                <div className="flex items-center gap-2 text-xs font-mono text-slate-300 tabular-nums shrink-0">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
                   <span>
                     {formatClockTime(inspectedProgram.startMs)} –{' '}
@@ -169,11 +188,11 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
               )}
             </div>
 
-            <h2 className="font-display text-2xl font-bold text-white mt-2 truncate">
+            <h2 className="font-display text-xl xl:text-2xl font-bold text-white mt-2 truncate">
               {inspectedProgram ? inspectedProgram.title : `${inspectedChannel.name} en vivo`}
             </h2>
 
-            <p className="text-sm text-slate-300 mt-1.5 line-clamp-2 max-w-3xl leading-relaxed">
+            <p className="text-sm text-slate-300 mt-1.5 line-clamp-2 max-w-2xl leading-relaxed">
               {inspectedProgram ? inspectedProgram.description : inspectedChannel.description}
             </p>
 
@@ -185,23 +204,29 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                 />
               </div>
             )}
+
+            <p className="mt-2.5 text-xs text-slate-400">
+              {inspectedIsActive
+                ? 'Sintonizado en vista previa · Presiona OK otra vez en la guía para pantalla completa.'
+                : 'Presiona OK una vez en la guía para previsualizar aquí y una segunda vez para pantalla completa.'}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 mt-4">
+          <div className="flex flex-wrap items-center gap-2.5 mt-3 shrink-0">
             <button
               type="button"
               onClick={() => onTuneChannel(inspectedChannel, true)}
-              className="tv-focusable inline-flex items-center gap-2 min-h-[42px] px-5 py-2 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-semibold whitespace-nowrap shrink-0"
+              className="tv-focusable inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-semibold whitespace-nowrap shrink-0"
             >
               <Play className="w-4 h-4 fill-current" />
-              Ver {inspectedChannel.name} en pantalla completa
+              Pantalla completa
             </button>
 
             <button
               type="button"
               onClick={() => onToggleFavorite(inspectedChannel.id)}
               aria-pressed={inspectedIsFavorite}
-              className={`tv-focusable inline-flex items-center gap-2 min-h-[42px] px-4 py-2 rounded-lg border text-sm font-medium whitespace-nowrap shrink-0 ${
+              className={`tv-focusable inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-lg border text-sm font-medium whitespace-nowrap shrink-0 ${
                 inspectedIsFavorite
                   ? 'bg-[#E11D48]/15 border-[#E11D48] text-white'
                   : 'bg-[#131A24] hover:bg-[#1B2432] border-[#263244] text-slate-200'
@@ -212,14 +237,19 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                   inspectedIsFavorite ? 'fill-[#E11D48] text-[#E11D48]' : ''
                 }`}
               />
-              {inspectedIsFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              {inspectedIsFavorite ? 'En favoritos' : 'Favorito'}
             </button>
           </div>
         </div>
       </div>
 
+      {/* Bottom Interactive Guide Panel (60% viewport height) */}
+      <div
+        data-testid="epg-guide-panel"
+        className="h-[60%] min-h-0 flex flex-col bg-[#0A0E14] overflow-hidden"
+      >
       {/* EPG Filter & Timeline Controls Bar */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-3 border-b border-[#263244] bg-[#0A0E14]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-2.5 border-b border-[#263244] bg-[#0A0E14]">
         <div className="flex flex-wrap items-center gap-3">
           {/* Category Segmented Control */}
           <div
@@ -386,6 +416,7 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                     {/* Sticky Channel Column */}
                     <button
                       type="button"
+                      data-tv-epg-active-channel={isLiveCh ? 'true' : undefined}
                       onFocus={() =>
                         setInspected({
                           channel: ch,
@@ -398,11 +429,15 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                           program: getCurrentProgram(epgPrograms, ch.tvgId, nowMs),
                         })
                       }
-                      onClick={() => onTuneChannel(ch, false)}
-                      aria-label={`Previsualizar canal ${ch.number} ${ch.name}`}
+                      onClick={() => handleEpgActivate(ch, null)}
+                      aria-label={
+                        isLiveCh
+                          ? `Abrir canal ${ch.number} ${ch.name} en pantalla completa`
+                          : `Previsualizar canal ${ch.number} ${ch.name}`
+                      }
                       className={`tv-focusable sticky left-0 z-10 w-[256px] shrink-0 flex items-center justify-between gap-2.5 px-4 border-r border-[#263244] text-left ${
                         isLiveCh
-                          ? 'bg-[#161F2E]'
+                          ? 'bg-[#161F2E] border-l-2 border-l-[#E11D48]'
                           : 'bg-[#0D131D] hover:bg-[#131A24]'
                       }`}
                     >
@@ -421,7 +456,15 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                             {ch.name}
                           </p>
                           <p className="text-[11px] text-slate-400 truncate">
-                            {ch.country} · <span className="capitalize">{ch.category}</span>
+                            {isLiveCh ? (
+                              <span className="text-[#E11D48] font-medium">
+                                En vista previa · OK pantalla completa
+                              </span>
+                            ) : (
+                              <>
+                                {ch.country} · <span className="capitalize">{ch.category}</span>
+                              </>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -439,7 +482,7 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                         <button
                           type="button"
                           onFocus={() => setInspected({ channel: ch, program: null })}
-                          onClick={() => onTuneChannel(ch, true)}
+                          onClick={() => handleEpgActivate(ch, null)}
                           className="tv-focusable absolute inset-1.5 rounded-lg bg-[#131A24]/70 border border-[#263244]/70 px-3.5 flex items-center justify-between text-left"
                         >
                           <span className="text-sm text-slate-300 truncate">
@@ -472,7 +515,7 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                               onMouseEnter={() =>
                                 setInspected({ channel: ch, program: prog })
                               }
-                              onClick={() => onTuneChannel(ch, true)}
+                              onClick={() => handleEpgActivate(ch, prog)}
                               style={{
                                 left: `${leftPx + 3}px`,
                                 width: `${widthPx}px`,
@@ -507,6 +550,7 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
             </div>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

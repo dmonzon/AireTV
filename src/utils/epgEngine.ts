@@ -74,3 +74,16 @@ export function getChannelEpgWindow(
     (p) => p.endMs > windowStartMs && p.startMs < windowEndMs
   );
 }
+
+/**
+ * Smart TV 2-press EPG behavior:
+ * - First press on a different channel tunes it inside the EPG video preview window.
+ * - Second press on the already-active channel exits the guide and opens fullscreen Live TV.
+ */
+export function resolveEpgChannelActivation(
+  targetChannelId: string,
+  activeChannelId: string
+): { goFullscreen: boolean } {
+  return { goFullscreen: targetChannelId === activeChannelId };
+}
+

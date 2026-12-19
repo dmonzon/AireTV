@@ -11,6 +11,7 @@ import {
   getCurrentProgram,
   getNextProgram,
   getProgramProgress,
+  resolveEpgChannelActivation,
 } from './epgEngine';
 import {
   getAdjacentChannel,
@@ -544,5 +545,15 @@ test('selectSpatialTarget prefers aligned neighbors in pass 1 and falls back to 
     'navBottom'
   );
 });
+
+test('resolveEpgChannelActivation previews on first press and opens fullscreen on second press', () => {
+  assert.deepEqual(resolveEpgChannelActivation('france24-es', 'dw-es'), {
+    goFullscreen: false,
+  });
+  assert.deepEqual(resolveEpgChannelActivation('france24-es', 'france24-es'), {
+    goFullscreen: true,
+  });
+});
+
 
 
